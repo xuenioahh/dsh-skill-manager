@@ -2,6 +2,8 @@
 
 A DeepSeek Harness plugin for finding Skills.sh skills and managing local installations from DSH WebUI Settings.
 
+> Before building the manager, I set a concrete test for installation. The skill had to appear in DSH’s own slash menu. That check guided the early prototype and came back in the final demo. [Early discovery test](https://github.com/xuenioahh/dsh-skill-manager/pull/13)
+
 ## Installation
 
 ```sh
