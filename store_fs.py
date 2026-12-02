@@ -36,6 +36,7 @@ def directory(parent, name, create=False):
     if create:
         try:
             os.mkdir(name, 0o700, dir_fd=parent)
+            os.fsync(parent)
         except FileExistsError:
             pass
     fd = os.open(name, DIRECTORY, dir_fd=parent)
@@ -68,7 +69,7 @@ def read_json(parent, name, fallback):
         return fallback
     with os.fdopen(fd) as stream:
         item = os.fstat(fd)
-        require(stat.S_ISREG(item.st_mode) and item.st_size <= 8 << 20,
+        require(stat.S_ISREG(item.st_mode) and item.st_nlink == 1 and item.st_size <= 8 << 20,
                 "Invalid skill manager metadata.", "conflict")
         return json.load(stream)
 
@@ -111,6 +112,9 @@ def snapshot(stage, files):
                          0o600, dir_fd=parent)
             with os.fdopen(fd, "wb") as stream:
                 stream.write(data)
+                stream.flush()
+                os.fsync(fd)
+            os.fsync(parent)
         if path == "SKILL.md":
             manifest = contents
     require(manifest is not None, "The snapshot is missing SKILL.md.")
