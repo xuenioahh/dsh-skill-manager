@@ -1,17 +1,25 @@
-# DSH Skill Manager
+# DSH Skill Manager · DSH 技能管理插件
 
-A DeepSeek Harness plugin for finding Skills.sh skills and managing local installations from DSH WebUI Settings.
+Search Skills.sh and install, update, or remove skills from DeepSeek Harness WebUI Settings.
 
-> Before building the manager, I set a concrete test for installation. The skill had to appear in DSH’s own slash menu. That check guided the early prototype and came back in the final demo. [Early discovery test](https://github.com/xuenioahh/dsh-skill-manager/pull/13)
+在 DeepSeek Harness 的 WebUI 设置中搜索 Skills.sh，安装、更新和卸载本机技能。
 
-## Installation
+**Why I started with skill discovery · 为什么先验证技能发现**
+
+I set the acceptance check before building the manager. Once installed, the skill had to appear in DSH’s own slash menu. The same check is shown in the demo.
+
+我先定了一个验收标准。安装后，要在 DSH 自己的斜杠菜单里找到这个技能。先验证这一点，再做搜索和管理。最终演示也走了这一步。[Discovery check · 技能发现验证](https://github.com/xuenioahh/dsh-skill-manager/pull/13)
+
+## Installation · 安装
 
 ```sh
 dsh plugin --profile web add github:xuenioahh/dsh-skill-manager
 dsh web
 ```
 
-Open **Settings → Skill Manager**. Tested with DSH `0.2.3-alpha.3` and Node.js `24.23.0`. The storage helper requires Linux, Python 3.11 or newer, and a local filesystem that supports `renameat2`.
+Open **Settings → Skill Manager**. 安装后打开 **设置 → Skill Manager**。
+
+Tested with DSH `0.2.3-alpha.3` and Node.js `24.23.0`. The storage helper requires Linux, Python 3.11 or newer, and a local filesystem that supports `renameat2`.
 
 ## Features
 
