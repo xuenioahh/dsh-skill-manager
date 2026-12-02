@@ -72,3 +72,38 @@ test('rejects unsafe archive paths and a symlinked skills root', async t => {
   assert.equal(await readFile(sentinel, 'utf8'), 'keep');
   assert.deepEqual(await store(root, 'list'), []);
 });
+
+test('checks and updates a managed skill only for the two approved hashes', async t => {
+  const { root, file } = await setup(t);
+  const { runManagedOperation } = await import('../manage.js');
+  await store(root, 'install', payload());
+  const request = { source, skillId, expectedHash: one };
+  const check = { ...request, action: 'check' };
+  const update = { ...request, action: 'update', expectedRemoteHash: two };
+  const fetchNew = async () => payload(replacement, two);
+  assert.deepEqual(await runManagedOperation(root, check, async () => payload()), { status: 'current', hash: one });
+  assert.deepEqual(await runManagedOperation(root, check, fetchNew), { status: 'available', hash: two });
+  await assert.rejects(runManagedOperation(root, update, fetchNew), { code: 'confirmation' });
+  await assert.rejects(runManagedOperation(root, { ...update, confirmed: true }, async () => payload()), { code: 'conflict' });
+  assert.equal(await readFile(file, 'utf8'), original);
+  await runManagedOperation(root, { ...update, confirmed: true }, fetchNew);
+  assert.equal(await readFile(file, 'utf8'), replacement);
+  assert.equal((await store(root, 'list'))[0].hash, two);
+});
+
+test('preserves a skill on download failure, source loss or invalid staging', async t => {
+  const { root, file } = await setup(t);
+  const { DirectoryError } = await import('../directory.js');
+  const { runManagedOperation } = await import('../manage.js');
+  await store(root, 'install', payload());
+  const request = { source, skillId, expectedHash: one, expectedRemoteHash: two, confirmed: true };
+  for (const [code, status] of [['network', 'unknown'], ['source-unavailable', 'unavailable']]) {
+    const fail = async () => { throw new DirectoryError(code, 'Test failure'); };
+    assert.equal((await runManagedOperation(root, { ...request, action: 'check' }, fail)).status, status);
+    await assert.rejects(runManagedOperation(root, { ...request, action: 'update' }, fail), { code });
+  }
+  const bad = async () => ({ ...payload(replacement, two), files: [{ path: '../escaped', contents: 'bad' }] });
+  await assert.rejects(runManagedOperation(root, { ...request, action: 'update' }, bad), { code: 'invalid' });
+  assert.equal(await readFile(file, 'utf8'), original);
+  assert.equal((await store(root, 'list'))[0].hash, one);
+});
