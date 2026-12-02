@@ -8,12 +8,16 @@ const route = '/api/dsh-skill-manager/managed';
 
 export async function runManagedOperation(root, operation, download = downloadSnapshot) {
   const { action, source, skillId, confirmed, expectedHash, expectedRemoteHash } = operation ?? {};
-  if (!['install', 'check', 'update'].includes(action) || !isSkillReference(source, skillId)) {
+  if (!['install', 'check', 'update', 'uninstall'].includes(action) || !isSkillReference(source, skillId)) {
     throw new DirectoryError('bad-request', 'Invalid skill operation.');
   }
   if (action === 'install') {
     const snapshot = await download(source, skillId);
     return { skill: await store(root, 'install', { ...snapshot, confirmed, expectedHash }) };
+  }
+
+  if (action === 'uninstall') {
+    return store(root, 'uninstall', { source, skillId, confirmed, expectedHash });
   }
 
   const rows = await store(root, 'list');
