@@ -133,6 +133,25 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function uninstall(skill) {
+        if (!window.confirm('Uninstall ' + skill.skillId + '?')) return;
+        setBusy(true);
+        setNotice(null);
+        try {
+          await managedRequest({
+            action: 'uninstall', source: skill.source, skillId: skill.skillId,
+            confirmed: true, expectedHash: skill.hash,
+          });
+          setUpdates(current => ({ ...current, [skill.skillId]: undefined }));
+          setNotice({ text: 'Uninstalled ' + skill.skillId + '. Reload DSH WebUI to refresh its skill menu.' });
+          await refresh();
+        } catch (error) {
+          setNotice({ text: error.message, error: true });
+        } finally {
+          setBusy(false);
+        }
+      }
+
       useEffect(() => {
         if (submitted === null) return;
         const controller = new AbortController();
@@ -206,6 +225,8 @@ window.__ModuleLoader__.load({
                 type: 'button', disabled: busy, onClick: () => checkOrUpdate(skill, 'update'),
               }, 'Update'),
             ),
+            h('button', { type: 'button', disabled: busy || skill.status === 'conflict',
+              onClick: () => uninstall(skill) }, 'Uninstall'),
           ))),
         ),
       );

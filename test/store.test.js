@@ -107,3 +107,33 @@ test('preserves a skill on download failure, source loss or invalid staging', as
   assert.equal(await readFile(file, 'utf8'), original);
   assert.equal((await store(root, 'list'))[0].hash, one);
 });
+
+test('uninstall requires confirmation and preserves unmanaged neighbors', async t => {
+  const { root, file } = await setup(t);
+  const { runManagedOperation } = await import('../manage.js');
+  await store(root, 'install', payload());
+  const neighbor = join(root, 'unmanaged');
+  await mkdir(neighbor);
+  const sentinel = join(neighbor, 'SKILL.md');
+  await writeFile(sentinel, 'keep');
+  const options = { action: 'uninstall', source, skillId, expectedHash: one };
+  await assert.rejects(runManagedOperation(root, options), { code: 'confirmation' });
+  assert.equal(await readFile(file, 'utf8'), original);
+  await assert.rejects(runManagedOperation(root, { ...options, confirmed: true, skillId: 'unmanaged' }),
+    { code: 'conflict' });
+  assert.equal(await readFile(sentinel, 'utf8'), 'keep');
+  assert.deepEqual(await runManagedOperation(root, { ...options, confirmed: true }), { removed: true });
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
+  assert.equal(await readFile(sentinel, 'utf8'), 'keep');
+  assert.deepEqual(await store(root, 'list'), []);
+  await assert.rejects(runManagedOperation(root, { ...options, confirmed: true }), { code: 'missing' });
+});
+
+test('confirmed uninstall clears a missing managed directory record', async t => {
+  const { root } = await setup(t);
+  await store(root, 'install', payload());
+  await rm(join(root, skillId), { recursive: true });
+  assert.equal((await store(root, 'list'))[0].status, 'missing');
+  await store(root, 'uninstall', { source, skillId, expectedHash: one, confirmed: true });
+  assert.deepEqual(await store(root, 'list'), []);
+});
