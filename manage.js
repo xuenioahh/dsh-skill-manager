@@ -65,6 +65,10 @@ export function manageSkills(ctx, sendJson) {
         if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') {
           return sendJson(res, 400, { message: 'Send a JSON skill operation.' });
         }
+        const fetchSite = req.headers['sec-fetch-site'];
+        if (fetchSite && fetchSite !== 'same-origin') {
+          return sendJson(res, 403, { message: 'Submit skill operations from DSH Settings.' });
+        }
         let body = '';
         for await (const chunk of req) {
           body += chunk;
