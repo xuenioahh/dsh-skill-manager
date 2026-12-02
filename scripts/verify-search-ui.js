@@ -49,8 +49,13 @@ async page => {
 
     await search('Slow');
     await slowStarted;
+    const slowAborted = page.waitForEvent('requestfailed', {
+      predicate: request => new URL(request.url()).searchParams.get('q') === 'Slow',
+      timeout: 5000,
+    });
     await search('Quick');
     await page.getByRole('heading', { name: 'Quick', exact: true }).waitFor();
+    await slowAborted;
     releaseSlow();
     await page.getByRole('heading', { name: 'Quick', exact: true }).waitFor();
     if (await page.getByRole('heading', { name: 'Slow', exact: true }).count()) {
