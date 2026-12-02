@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { store } from '../store.js';
+
+const source = 'owner/repo';
+const skillId = 'sample';
+const original = '---\nname: sample\ndescription: A test skill\n---\nVersion one.\n';
+const replacement = original.replace('one.', 'two.');
+const one = '1'.repeat(64);
+const two = '2'.repeat(64);
+
+async function setup(t) {
+  const temp = await mkdtemp(join(tmpdir(), 'dsh-skills-test-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const root = join(temp, 'skills');
+  return { root, temp, file: join(root, skillId, 'SKILL.md') };
+}
+
+function payload(contents = original, hash = one) {
+  return { source, skillId, hash, files: [{ path: 'SKILL.md', contents }] };
+}
+
+test('install and list a managed skill through independent storage processes', async t => {
+  const { root, file } = await setup(t);
+  await store(root, 'install', payload());
+  assert.equal(await readFile(file, 'utf8'), original);
+  assert.deepEqual(await store(root, 'list'), [{ source, skillId, hash: one, status: 'installed' }]);
+  await rm(file);
+  assert.equal((await store(root, 'list'))[0].status, 'missing');
+});
+
+test('duplicate installation preserves the old contents unless confirmed for that hash', async t => {
+  const { root, file } = await setup(t);
+  const newer = payload(replacement, two);
+  await store(root, 'install', payload());
+  await assert.rejects(store(root, 'install', newer), { code: 'confirmation' });
+  assert.equal(await readFile(file, 'utf8'), original);
+  await assert.rejects(store(root, 'install', { ...newer, confirmed: true, expectedHash: two }), { code: 'conflict' });
+  await store(root, 'install', { ...newer, confirmed: true, expectedHash: one });
+  assert.equal(await readFile(file, 'utf8'), replacement);
+});
+
+test('rejects unmanaged folders and external links without changing their contents', async t => {
+  const { root, temp } = await setup(t);
+  await mkdir(join(root, 'sample'), { recursive: true });
+  const sentinel = join(temp, 'sentinel');
+  await writeFile(sentinel, 'keep');
+  await symlink(sentinel, join(root, 'sample', 'SKILL.md'));
+  await assert.rejects(store(root, 'install', payload()), { code: 'conflict' });
+  assert.equal(await readFile(sentinel, 'utf8'), 'keep');
+  assert.deepEqual(await store(root, 'list'), []);
+});
+
+test('rejects unsafe archive paths and a symlinked skills root', async t => {
+  const { root, temp } = await setup(t);
+  const target = join(temp, 'outside');
+  await mkdir(target);
+  const sentinel = join(target, 'sentinel');
+  await writeFile(sentinel, 'keep');
+  const safe = payload();
+  for (const path of ['../outside/sentinel', '/absolute', 'nested/../../sentinel', 'nested\\file']) {
+    await assert.rejects(store(root, 'install', {
+      ...safe, files: [...safe.files, { path, contents: 'overwrite' }],
+    }), { code: 'invalid' });
+  }
+  const alias = join(temp, 'alias');
+  await symlink(target, alias);
+  await assert.rejects(store(alias, 'install', safe), { code: 'conflict' });
+  assert.equal(await readFile(sentinel, 'utf8'), 'keep');
+  assert.deepEqual(await store(root, 'list'), []);
+});
