@@ -8,13 +8,24 @@
     "./client": "./client.js",
     "./package.json": "./package.json"
   },
-  "files": ["index.js", "client.js", "cordis.patch.yml"],
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "directory.js"
+  ],
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "platform": "web",
       "inject": [],
       "immediately": false
     }
+  },
+  "scripts": {
+    "build": "node --check index.js && node --check client.js && node --check directory.js",
+    "test": "node --test"
   }
 }
