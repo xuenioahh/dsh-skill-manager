@@ -1,4 +1,5 @@
 import { DirectoryError, readDescription, searchSkills } from './directory.js';
+import { manageSkills } from './manage.js';
 
 export const inject = ['webServer'];
 
@@ -11,6 +12,7 @@ function sendJson(res, status, value) {
 }
 
 export function apply(ctx) {
+  manageSkills(ctx, sendJson);
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: '/api/dsh-skill-manager/search',

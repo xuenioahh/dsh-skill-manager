@@ -12,7 +12,11 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
-    "directory.js"
+    "directory.js",
+    "snapshot.js",
+    "manage.js",
+    "store.js",
+    "store_fs.py"
   ],
   "dsh": {
     "bundle": {
@@ -25,7 +29,16 @@
     }
   },
   "scripts": {
-    "build": "node --check index.js && node --check client.js && node --check directory.js",
-    "test": "node --test"
+    "build": "node --check index.js && node --check client.js && node --check directory.js && node --check snapshot.js && node --check manage.js && node --check store.js",
+    "test": "node --test",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/react": "18.3.32",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "yaml": "2.8.2"
   }
 }

@@ -3,7 +3,20 @@ window.__ModuleLoader__.load({
   factory(require) {
     const { createElement: h, useEffect, useState } = require('react');
     const route = '/api/dsh-skill-manager/search';
+    const managedRoute = '/api/dsh-skill-manager/managed';
     const pageSize = 8;
+
+    async function managedRequest(operation, signal) {
+      const options = operation ? {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(operation),
+      } : { signal };
+      const response = await fetch(managedRoute, options);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message ?? 'The skill operation failed.');
+      return data;
+    }
 
     async function request(params, signal) {
       const response = await fetch(route + '?' + new URLSearchParams(params), { signal });
@@ -12,7 +25,7 @@ window.__ModuleLoader__.load({
       return data;
     }
 
-    function SkillResult({ skill }) {
+    function SkillResult({ skill, installed, busy, onInstall }) {
       const [details, setDetails] = useState(null);
       const [attempt, setAttempt] = useState(0);
 
@@ -39,6 +52,9 @@ window.__ModuleLoader__.load({
         details?.error && h('button', { type: 'button', onClick: () => setAttempt(attempt + 1) }, 'Retry description'),
         h('p', null, skill.source + ' · ' + skill.installs.toLocaleString() + ' installs'),
         h('a', { href: skill.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open on Skills.sh'),
+        ' ',
+        h('button', { type: 'button', disabled: busy || installed?.status === 'conflict',
+          onClick: () => onInstall(skill, installed) }, installed ? 'Overwrite' : 'Install'),
       );
     }
 
@@ -47,6 +63,45 @@ window.__ModuleLoader__.load({
       const [submitted, setSubmitted] = useState(null);
       const [result, setResult] = useState(null);
       const [page, setPage] = useState(0);
+      const [local, setLocal] = useState([]);
+      const [listError, setListError] = useState('');
+      const [busy, setBusy] = useState(false);
+      const [notice, setNotice] = useState(null);
+
+      async function refresh(signal) {
+        try {
+          const { skills } = await managedRequest(undefined, signal);
+          if (signal?.aborted) return;
+          setLocal(skills);
+          setListError('');
+        } catch (error) {
+          if (!signal?.aborted) setListError(error.message);
+        }
+      }
+
+      useEffect(() => {
+        const controller = new AbortController();
+        void refresh(controller.signal);
+        return () => controller.abort();
+      }, []);
+
+      async function install(skill, installed) {
+        if (installed && !window.confirm('Overwrite ' + skill.skillId + '?')) return;
+        setBusy(true);
+        setNotice(null);
+        try {
+          await managedRequest({
+            action: 'install', source: skill.source, skillId: skill.skillId,
+            confirmed: Boolean(installed), expectedHash: installed?.hash,
+          });
+          setNotice({ text: 'Installed ' + skill.skillId + '. Reload DSH WebUI to refresh its skill menu.' });
+          await refresh();
+        } catch (error) {
+          setNotice({ text: error.message, error: true });
+        } finally {
+          setBusy(false);
+        }
+      }
 
       useEffect(() => {
         if (submitted === null) return;
@@ -92,12 +147,25 @@ window.__ModuleLoader__.load({
         skills?.length > 0 && h('div', null,
           h('p', { role: 'status' }, skills.length + ' skills found'),
           h('ul', null, skills.slice(start, start + pageSize).map(skill =>
-            h(SkillResult, { key: skill.source + '/' + skill.skillId, skill }))),
+            h(SkillResult, {
+              key: skill.source + '/' + skill.skillId, skill, busy, onInstall: install,
+              installed: local.find(row => row.source === skill.source && row.skillId === skill.skillId),
+            }))),
           lastPage > 0 && h('nav', { 'aria-label': 'Search results pages' },
             h('button', { type: 'button', disabled: page === 0, onClick: () => setPage(page - 1) }, 'Previous'),
             ' Page ' + (page + 1) + ' of ' + (lastPage + 1) + ' ',
             h('button', { type: 'button', disabled: page === lastPage, onClick: () => setPage(page + 1) }, 'Next'),
           ),
+        ),
+        busy && h('p', { role: 'status' }, 'Working…'),
+        notice && h('p', { role: notice.error ? 'alert' : 'status' }, notice.text),
+        h('section', null,
+          h('h2', null, 'Installed Skills'),
+          listError && h('p', { role: 'alert' }, listError),
+          !listError && !local.length && h('p', null, 'No managed skills.'),
+          h('ul', null, local.map(skill => h('li', { key: skill.skillId },
+            h('strong', null, skill.skillId), ' · ', skill.source, ' · ', skill.status,
+          ))),
         ),
       );
     }
