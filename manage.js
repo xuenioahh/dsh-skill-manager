@@ -6,6 +6,44 @@ import { store } from './store.js';
 
 const route = '/api/dsh-skill-manager/managed';
 
+export async function runManagedOperation(root, operation, download = downloadSnapshot) {
+  const { action, source, skillId, confirmed, expectedHash, expectedRemoteHash } = operation ?? {};
+  if (!['install', 'check', 'update'].includes(action) || !isSkillReference(source, skillId)) {
+    throw new DirectoryError('bad-request', 'Invalid skill operation.');
+  }
+  if (action === 'install') {
+    const snapshot = await download(source, skillId);
+    return { skill: await store(root, 'install', { ...snapshot, confirmed, expectedHash }) };
+  }
+
+  const rows = await store(root, 'list');
+  const installed = rows.find(row => row.source === source && row.skillId === skillId);
+  if (installed?.status !== 'installed' || installed.hash !== expectedHash) {
+    throw Object.assign(new Error('The installed skill changed. Reload the list and try again.'), { code: 'conflict' });
+  }
+  if (action === 'update' && confirmed !== true) {
+    throw Object.assign(new Error('Explicit confirmation is required.'), { code: 'confirmation' });
+  }
+
+  let snapshot;
+  try {
+    snapshot = await download(source, skillId);
+  } catch (error) {
+    if (action !== 'check' || !(error instanceof DirectoryError)) throw error;
+    return {
+      status: error.code === 'source-unavailable' ? 'unavailable' : 'unknown',
+      message: error.message,
+    };
+  }
+  if (action === 'check') {
+    return { status: snapshot.hash === installed.hash ? 'current' : 'available', hash: snapshot.hash };
+  }
+  if (snapshot.hash !== expectedRemoteHash) {
+    throw Object.assign(new Error('The remote skill changed. Check again before updating.'), { code: 'conflict' });
+  }
+  return { skill: await store(root, 'update', { ...snapshot, confirmed, expectedHash }) };
+}
+
 export function manageSkills(ctx, sendJson) {
   const root = resolve(process.env.DSH_HOME?.trim() || resolve(homedir(), '.dsh'), 'skills');
   ctx.effect(() => ctx.webServer.register({
@@ -29,17 +67,11 @@ export function manageSkills(ctx, sendJson) {
           if (body.length > 8192) return sendJson(res, 413, { message: 'The request is too large.' });
         }
 
-        const { action, source, skillId, confirmed, expectedHash } = JSON.parse(body) ?? {};
-        if (action !== 'install' || !isSkillReference(source, skillId)) {
-          return sendJson(res, 400, { message: 'Invalid skill operation.' });
-        }
-
-        const snapshot = await downloadSnapshot(source, skillId);
-        const skill = await store(root, 'install', { ...snapshot, confirmed, expectedHash });
-        return sendJson(res, 200, { skill });
+        const result = await runManagedOperation(root, JSON.parse(body));
+        return sendJson(res, 200, result);
       } catch (error) {
         if (error instanceof DirectoryError) {
-          const status = { timeout: 504, 'source-unavailable': 404, invalid: 422 }[error.code] ?? 502;
+          const status = { timeout: 504, 'source-unavailable': 404, invalid: 422, 'bad-request': 400 }[error.code] ?? 502;
           return sendJson(res, status, { message: error.message, code: error.code });
         }
         if (error instanceof SyntaxError) {

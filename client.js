@@ -5,6 +5,10 @@ window.__ModuleLoader__.load({
     const route = '/api/dsh-skill-manager/search';
     const managedRoute = '/api/dsh-skill-manager/managed';
     const pageSize = 8;
+    const statusLabels = {
+      current: 'Up to date', available: 'Update available',
+      unavailable: 'Source unavailable', unknown: 'Update status unknown',
+    };
 
     async function managedRequest(operation, signal) {
       const options = operation ? {
@@ -67,6 +71,7 @@ window.__ModuleLoader__.load({
       const [listError, setListError] = useState('');
       const [busy, setBusy] = useState(false);
       const [notice, setNotice] = useState(null);
+      const [updates, setUpdates] = useState({});
 
       async function refresh(signal) {
         try {
@@ -94,8 +99,33 @@ window.__ModuleLoader__.load({
             action: 'install', source: skill.source, skillId: skill.skillId,
             confirmed: Boolean(installed), expectedHash: installed?.hash,
           });
+          setUpdates(current => ({ ...current, [skill.skillId]: undefined }));
           setNotice({ text: 'Installed ' + skill.skillId + '. Reload DSH WebUI to refresh its skill menu.' });
           await refresh();
+        } catch (error) {
+          setNotice({ text: error.message, error: true });
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function checkOrUpdate(skill, action) {
+        const checked = updates[skill.skillId];
+        if (action === 'update' && !window.confirm('Update ' + skill.skillId + '?')) return;
+        setBusy(true);
+        setNotice(null);
+        try {
+          const result = await managedRequest({
+            action, source: skill.source, skillId: skill.skillId, expectedHash: skill.hash,
+            confirmed: action === 'update', expectedRemoteHash: checked?.hash,
+          });
+          if (action === 'check') {
+            setUpdates(current => ({ ...current, [skill.skillId]: result }));
+          } else {
+            setUpdates(current => ({ ...current, [skill.skillId]: { status: 'current' } }));
+            setNotice({ text: 'Updated ' + skill.skillId + '.' });
+            await refresh();
+          }
         } catch (error) {
           setNotice({ text: error.message, error: true });
         } finally {
@@ -165,6 +195,17 @@ window.__ModuleLoader__.load({
           !listError && !local.length && h('p', null, 'No managed skills.'),
           h('ul', null, local.map(skill => h('li', { key: skill.skillId },
             h('strong', null, skill.skillId), ' · ', skill.source, ' · ', skill.status,
+            ' · ', h('code', { title: skill.hash }, skill.hash.slice(0, 12)),
+            skill.status === 'installed' && h('div', null,
+              h('button', { type: 'button', disabled: busy,
+                onClick: () => checkOrUpdate(skill, 'check') }, 'Check for Updates'),
+              updates[skill.skillId] && h('p', { role: 'status' },
+                statusLabels[updates[skill.skillId].status],
+                updates[skill.skillId].message ? '. ' + updates[skill.skillId].message : ''),
+              updates[skill.skillId]?.status === 'available' && h('button', {
+                type: 'button', disabled: busy, onClick: () => checkOrUpdate(skill, 'update'),
+              }, 'Update'),
+            ),
           ))),
         ),
       );
